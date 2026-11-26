@@ -1,24 +1,48 @@
+import 'dart:convert';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:wayfarer/data/sample_data.dart';
 import 'package:wayfarer/main.dart';
+import 'package:wayfarer/models/place.dart';
 import 'package:wayfarer/models/trip.dart';
 import 'package:wayfarer/screens/settings_screen.dart';
 import 'package:wayfarer/screens/trip_detail_screen.dart';
 import 'package:wayfarer/screens/trip_form_screen.dart';
+import 'package:wayfarer/services/places_service.dart';
+import 'package:wayfarer/widgets/place_card.dart';
 import 'package:wayfarer/state/app_state.dart';
 import 'package:wayfarer/state/settings_controller.dart';
 
-Future<AppState> _freshState() async {
+/// Stands in for OpenStreetMap so tests never use the network: always
+/// "finds" the sample places.
+class _FakePlacesService extends PlacesService {
+  @override
+  Future<List<Place>> nearby(double latitude, double longitude) async => samplePlaces;
+}
+
+/// A places service whose server is always down.
+class _OfflinePlacesService extends PlacesService {
+  @override
+  Future<List<Place>> nearby(double latitude, double longitude) async =>
+      throw const PlacesException('No internet connection.');
+}
+
+Future<AppState> _freshState({PlacesService? places}) async {
   // In-memory storage, so tests never touch real device data.
   SharedPreferences.setMockInitialValues(<String, Object>{});
-  return AppState.load();
+  final AppState app = await AppState.load(placesService: places ?? _FakePlacesService());
+  await app.places.refresh(homeLatitude, homeLongitude);
+  return app;
 }
 
 Future<AppState> _reloadState() async {
   final SharedPreferences prefs = await SharedPreferences.getInstance();
   await prefs.reload();
-  return AppState.load();
+  return AppState.load(placesService: _FakePlacesService());
 }
 
 Future<void> _scrollTo(WidgetTester tester, Finder target, Finder screen) async {
@@ -192,8 +216,8 @@ void main() {
     await _scrollTo(tester, find.text('Miles'), settings);
     await tester.tap(find.text('Miles'));
     await tester.pumpAndSettle();
-    await _scrollTo(tester, find.text('Show temperature in °F'), settings);
-    await tester.tap(find.text('Show temperature in °F'));
+    await _scrollTo(tester, find.text('Fahrenheit (°F)'), settings);
+    await tester.tap(find.text('Fahrenheit (°F)'));
     await tester.pumpAndSettle();
     await _scrollTo(tester, find.text('Display name'), settings);
     await tester.tap(find.text('Display name'));
@@ -231,6 +255,142 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets('Discover keeps showing places, with a note and Retry, when offline', (
+    WidgetTester tester,
+  ) async {
+    final AppState app = await _freshState(places: _OfflinePlacesService());
+    await tester.pumpWidget(WayfarerApp(state: app));
+    await tester.pumpAndSettle();
+
+    expect(find.textContaining('No internet connection.'), findsOneWidget);
+    expect(find.textContaining('built-in list'), findsOneWidget);
+    expect(find.text('Retry'), findsOneWidget);
+    expect(find.byType(PlaceCard), findsWidgets);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('Saved places keep their details after a restart', (WidgetTester tester) async {
+    final AppState app = await _freshState();
+    final Place museum = samplePlaces.firstWhere((Place p) => p.id == 'auto-museum');
+    expect(app.trips.toggleSaved(museum), isTrue);
+
+    final AppState reloaded = await _reloadState();
+    expect(reloaded.trips.isSaved('auto-museum'), isTrue);
+    expect(
+      reloaded.trips.savedPlaces.singleWhere((Place p) => p.id == 'auto-museum').toJson(),
+      museum.toJson(),
+    );
+  });
+
+  test('Places service turns an OpenStreetMap answer into places', () async {
+    final MockClient osm = MockClient((http.Request request) async {
+      expect(request.url.host, 'overpass-api.de');
+      expect(request.bodyFields['data'], contains('out center tags'));
+      return http.Response(
+        jsonEncode(<String, dynamic>{
+          'elements': <Map<String, dynamic>>[
+            <String, dynamic>{
+              'type': 'node',
+              'id': 1,
+              'lat': 43.90,
+              'lon': -78.86,
+              'tags': <String, String>{
+                'name': 'Test Café',
+                'amenity': 'cafe',
+                'cuisine': 'coffee_shop;bakery',
+                'addr:housenumber': '12',
+                'addr:street': 'King St',
+                'addr:city': 'Oshawa',
+                'opening_hours': 'Mo-Fr 07:00-17:00',
+              },
+            },
+            <String, dynamic>{
+              'type': 'way',
+              'id': 2,
+              'center': <String, double>{'lat': 43.86, 'lon': -78.83},
+              'tags': <String, String>{'name': 'Test Park', 'leisure': 'park'},
+            },
+            // No name, and a tag we don't use: both skipped.
+            <String, dynamic>{
+              'type': 'node',
+              'id': 3,
+              'lat': 43.9,
+              'lon': -78.8,
+              'tags': <String, String>{'amenity': 'cafe'},
+            },
+            <String, dynamic>{
+              'type': 'node',
+              'id': 4,
+              'lat': 43.9,
+              'lon': -78.8,
+              'tags': <String, String>{'name': 'Gas station', 'amenity': 'fuel'},
+            },
+          ],
+        }),
+        200,
+      );
+    });
+
+    final List<Place> places = await PlacesService(client: osm).nearby(43.8971, -78.8658);
+
+    expect(places.map((Place p) => p.name), unorderedEquals(<String>['Test Café', 'Test Park']));
+    final Place cafe = places.singleWhere((Place p) => p.name == 'Test Café');
+    expect(cafe.id, 'osm-node-1');
+    expect(cafe.category, PlaceCategory.food);
+    expect(cafe.kind, 'Café');
+    expect(cafe.description, 'Coffee shop, bakery café');
+    expect(cafe.address, '12 King St, Oshawa');
+    expect(cafe.openingHours, 'Mo-Fr 07:00-17:00');
+    final Place park = places.singleWhere((Place p) => p.name == 'Test Park');
+    expect(park.category, PlaceCategory.outdoors);
+    expect(park.latitude, 43.86);
+  });
+
+  test('Places service tries a backup server when the main one is busy', () async {
+    final List<String> hosts = <String>[];
+    final MockClient flaky = MockClient((http.Request request) async {
+      hosts.add(request.url.host);
+      if (hosts.length == 1) return http.Response('Bad Gateway', 502);
+      return http.Response(
+        jsonEncode(<String, dynamic>{
+          'elements': <Map<String, dynamic>>[
+            <String, dynamic>{
+              'type': 'node',
+              'id': 5,
+              'lat': 43.9,
+              'lon': -78.86,
+              'tags': <String, String>{'name': 'Backup Museum', 'tourism': 'museum'},
+            },
+          ],
+        }),
+        200,
+      );
+    });
+
+    final List<Place> places = await PlacesService(
+      client: flaky,
+      retryDelay: Duration.zero,
+    ).nearby(43.9, -78.9);
+
+    expect(hosts.length, 2);
+    expect(hosts.first, 'overpass-api.de');
+    expect(places.single.name, 'Backup Museum');
+  });
+
+  test('Places service explains a busy server', () async {
+    final MockClient busy = MockClient((http.Request request) async => http.Response('', 429));
+    expect(
+      PlacesService(client: busy, retryDelay: Duration.zero).nearby(43.9, -78.9),
+      throwsA(
+        isA<PlacesException>().having(
+          (PlacesException e) => e.message,
+          'message',
+          contains('busy'),
+        ),
+      ),
+    );
+  });
+
   test('Trip survives a JSON round trip', () {
     final Trip trip = Trip(
       id: 't1',
@@ -239,12 +399,19 @@ void main() {
       startDate: DateTime(2026, 11, 14),
       endDate: DateTime(2026, 11, 15),
       stops: <TripStop>[
-        TripStop(id: 's1', title: 'Stop', date: DateTime(2026, 11, 15), minutes: 600),
+        TripStop(
+          id: 's1',
+          title: 'Stop',
+          date: DateTime(2026, 11, 15),
+          minutes: 600,
+          place: samplePlaces.first,
+        ),
       ],
     );
     final Trip copy = Trip.fromJson(trip.toJson());
     expect(copy.name, 'Test');
     expect(copy.dayCount, 2);
     expect(copy.stops.single.time, const TimeOfDay(hour: 10, minute: 0));
+    expect(copy.stops.single.place!.toJson(), samplePlaces.first.toJson());
   });
 }

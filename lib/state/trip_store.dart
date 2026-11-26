@@ -4,36 +4,36 @@ import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../data/sample_data.dart';
+import '../models/place.dart';
 import '../models/trip.dart';
 import '../services/notification_service.dart';
 
-/// Owns the user's trips and saved places, and writes them to local
-/// storage (shared_preferences, as JSON) after every change.
-///
-/// Screens listen to this with ListenableBuilder, so any change made on one
-/// screen shows up everywhere else straight away.
 class TripStore extends ChangeNotifier {
   TripStore(this._prefs) {
     final String? raw = _prefs.getString(_kTrips);
     if (raw == null) {
       // First launch: start with sample trips so the app isn't empty.
       _trips = buildSampleTrips();
-      _savedPlaceIds = <String>{'parkwood', 'lakeview-park'};
+      _saved = _sampleSaved();
       _save();
     } else {
       _trips = _decode(raw);
-      _savedPlaceIds = (_prefs.getStringList(_kSaved) ?? <String>[]).toSet();
+      _saved = _loadSaved();
     }
   }
 
   static const String _kTrips = 'data.trips';
-  static const String _kSaved = 'data.savedPlaces';
+
+
+  static const String _kSaved = 'data.savedPlacesV2';
+
+  static const String _kLegacySaved = 'data.savedPlaces';
 
   final SharedPreferences _prefs;
   late List<Trip> _trips;
-  late Set<String> _savedPlaceIds;
 
-  /// Trips sorted by start date.
+  late Map<String, Place> _saved;
+
   List<Trip> get trips {
     final List<Trip> sorted = List<Trip>.of(_trips)
       ..sort((Trip a, Trip b) => a.startDate.compareTo(b.startDate));
@@ -43,13 +43,12 @@ class TripStore extends ChangeNotifier {
   List<Trip> get upcomingTrips => trips.where((Trip t) => !t.isPast).toList();
   List<Trip> get pastTrips => trips.where((Trip t) => t.isPast).toList().reversed.toList();
 
-  /// The next trip that hasn't finished yet, if any.
   Trip? get nextTrip {
     final List<Trip> upcoming = upcomingTrips;
     return upcoming.isEmpty ? null : upcoming.first;
   }
 
-  Set<String> get savedPlaceIds => Set<String>.unmodifiable(_savedPlaceIds);
+  List<Place> get savedPlaces => List<Place>.unmodifiable(_saved.values);
 
   int get totalStops => _trips.fold(0, (int sum, Trip t) => sum + t.stops.length);
 
@@ -134,20 +133,18 @@ class TripStore extends ChangeNotifier {
 
   // ---- Saved places ----
 
-  bool isSaved(String placeId) => _savedPlaceIds.contains(placeId);
+  bool isSaved(String placeId) => _saved.containsKey(placeId);
 
-  /// Saves or un-saves a place. Returns true if it is now saved.
-  bool toggleSaved(String placeId) {
-    final bool nowSaved = !_savedPlaceIds.remove(placeId);
-    if (nowSaved) _savedPlaceIds.add(placeId);
+  bool toggleSaved(Place place) {
+    final bool nowSaved = _saved.remove(place.id) == null;
+    if (nowSaved) _saved[place.id] = place;
     _changed();
     return nowSaved;
   }
 
-  /// Puts the sample trips and saved places back (handy before a demo).
   void resetToSamples() {
     _trips = buildSampleTrips();
-    _savedPlaceIds = <String>{'parkwood', 'lakeview-park'};
+    _saved = _sampleSaved();
     _changed();
   }
 
@@ -166,16 +163,52 @@ class TripStore extends ChangeNotifier {
 
   void _save() {
     _prefs.setString(_kTrips, jsonEncode(_trips.map((Trip t) => t.toJson()).toList()));
-    _prefs.setStringList(_kSaved, _savedPlaceIds.toList());
+    _prefs.setString(_kSaved, jsonEncode(_saved.values.map((Place p) => p.toJson()).toList()));
   }
+
+  static Map<String, Place> _sampleSaved() => <String, Place>{
+    for (final String id in <String>['parkwood', 'lakeview-park']) id: placeById(id)!,
+  };
 
   static List<Trip> _decode(String raw) {
     try {
       final List<dynamic> list = jsonDecode(raw) as List<dynamic>;
-      return list.map((dynamic e) => Trip.fromJson(e as Map<String, dynamic>)).toList();
+      return list
+          .map((dynamic e) => _upgradeStops(Trip.fromJson(e as Map<String, dynamic>)))
+          .toList();
     } catch (e) {
       debugPrint('Could not read saved trips, starting fresh: $e');
       return <Trip>[];
+    }
+  }
+
+  static Trip _upgradeStops(Trip trip) {
+    if (!trip.stops.any((TripStop s) => s.legacyPlaceId != null)) return trip;
+    return trip.copyWith(
+      stops: <TripStop>[
+        for (final TripStop s in trip.stops)
+          s.legacyPlaceId == null ? s : s.withPlace(placeById(s.legacyPlaceId)),
+      ],
+    );
+  }
+
+  Map<String, Place> _loadSaved() {
+    final String? raw = _prefs.getString(_kSaved);
+    if (raw == null) {
+      // Upgrade from the Part 2 build, which saved sample place ids.
+      return <String, Place>{
+        for (final String id in _prefs.getStringList(_kLegacySaved) ?? <String>[])
+          if (placeById(id) case final Place p) id: p,
+      };
+    }
+    try {
+      final Iterable<Place> places = (jsonDecode(raw) as List<dynamic>).map(
+        (dynamic e) => Place.fromJson(e as Map<String, dynamic>),
+      );
+      return <String, Place>{for (final Place p in places) p.id: p};
+    } catch (e) {
+      debugPrint('Could not read saved places, starting fresh: $e');
+      return <String, Place>{};
     }
   }
 }

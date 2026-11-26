@@ -1,6 +1,5 @@
 import 'package:flutter/material.dart';
 
-import '../data/sample_data.dart';
 import '../models/place.dart';
 import '../models/trip.dart';
 import '../state/app_state.dart';
@@ -15,7 +14,6 @@ enum _TripAction { map, delete }
 
 enum _StopAction { edit, delete }
 
-/// One trip: summary card plus a day-by-day itinerary of stops.
 class TripDetailScreen extends StatelessWidget {
   const TripDetailScreen({super.key, required this.tripId});
 
@@ -309,7 +307,7 @@ class _StopTile extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final Place? place = placeById(stop.placeId);
+    final Place? place = stop.place;
     final ThemeData theme = Theme.of(context);
 
     return Card(

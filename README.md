@@ -82,6 +82,7 @@ lib/
 ## Third-party services
 - **Open-Meteo** for current weather (free, no API key).
 - **OpenStreetMap** tiles via `flutter_map` (no API key). © OpenStreetMap contributors.
+- **OpenStreetMap Overpass API** for real nearby places on Discover and the Map (free, no API key). The last list is saved on the device so it still shows offline.
 - Local storage with `shared_preferences`.
 
 ## Generative AI use

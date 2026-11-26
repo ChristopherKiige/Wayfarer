@@ -1,8 +1,8 @@
 import 'package:flutter/material.dart';
 
-import '../data/sample_data.dart';
 import '../models/place.dart';
 import '../models/trip.dart';
+import '../state/app_state.dart';
 import '../utils/format.dart';
 
 /// Opens the add/edit stop dialog for [trip]. Returns the new or edited
@@ -42,13 +42,27 @@ class _StopEditorDialogState extends State<StopEditorDialog> {
   late TimeOfDay _time;
   String? _placeId;
 
+  /// Places the stop can be linked to, by id: the place being added, the
+  /// stop's current place, then saved places, then nearby places.
+  late final Map<String, Place> _options;
+
   @override
   void initState() {
     super.initState();
     final TripStop? e = widget.existing;
     _titleController = TextEditingController(text: e?.title ?? widget.place?.name ?? '');
     _noteController = TextEditingController(text: e?.note ?? '');
-    _placeId = e?.placeId ?? widget.place?.id;
+    final AppState app = AppScope.read(context);
+    _options = <String, Place>{
+      for (final Place p in <Place?>[
+        widget.place,
+        e?.place,
+        ...app.trips.savedPlaces,
+        ...app.places.places,
+      ].whereType<Place>())
+        p.id: p,
+    };
+    _placeId = e?.place?.id ?? widget.place?.id;
     _time = e?.time ?? const TimeOfDay(hour: 10, minute: 0);
 
     // Default to the first trip day that is today or later.
@@ -93,7 +107,7 @@ class _StopEditorDialogState extends State<StopEditorDialog> {
         title: _titleController.text.trim(),
         date: dateOnly(_date),
         minutes: _time.hour * 60 + _time.minute,
-        placeId: _placeId,
+        place: _options[_placeId],
         note: _noteController.text.trim(),
       ),
     );
@@ -120,7 +134,7 @@ class _StopEditorDialogState extends State<StopEditorDialog> {
               ),
               items: <DropdownMenuItem<String?>>[
                 const DropdownMenuItem<String?>(value: null, child: Text('Custom stop')),
-                for (final Place p in samplePlaces)
+                for (final Place p in _options.values)
                   DropdownMenuItem<String?>(
                     value: p.id,
                     child: Text(p.name, overflow: TextOverflow.ellipsis),
@@ -129,7 +143,7 @@ class _StopEditorDialogState extends State<StopEditorDialog> {
               onChanged: (String? id) {
                 setState(() => _placeId = id);
                 // Use the place's name for the stop (the user can still edit it).
-                final Place? p = placeById(id);
+                final Place? p = _options[id];
                 if (p != null) _titleController.text = p.name;
               },
             ),

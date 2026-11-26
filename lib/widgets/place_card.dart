@@ -35,13 +35,13 @@ class PlaceCard extends StatelessWidget {
   final Place place;
 
   void _toggleSaved(BuildContext context, AppState app) {
-    final bool saved = app.trips.toggleSaved(place.id);
+    final bool saved = app.trips.toggleSaved(place);
     final ScaffoldMessengerState messenger = ScaffoldMessenger.of(context);
     messenger.hideCurrentSnackBar();
     messenger.showSnackBar(
       SnackBar(
         content: Text(saved ? 'Saved ${place.name}' : 'Removed ${place.name} from saved'),
-        action: SnackBarAction(label: 'Undo', onPressed: () => app.trips.toggleSaved(place.id)),
+        action: SnackBarAction(label: 'Undo', onPressed: () => app.trips.toggleSaved(place)),
       ),
     );
   }
@@ -51,6 +51,7 @@ class PlaceCard extends StatelessWidget {
     final AppState app = AppScope.of(context);
     final ThemeData theme = Theme.of(context);
     final String distance = formatDistance(distanceFromHome(place), app.settings.distanceUnit);
+    final String detail = place.address.isNotEmpty ? place.address : place.description;
 
     return Card(
       clipBehavior: Clip.antiAlias,
@@ -75,19 +76,20 @@ class PlaceCard extends StatelessWidget {
                     ),
                     const SizedBox(height: 4),
                     Text(
-                      '$distance · ${place.category.label}',
+                      '$distance · ${place.kind}',
                       style: theme.textTheme.bodySmall?.copyWith(
                         color: theme.colorScheme.onSurfaceVariant,
                       ),
                     ),
-                    const SizedBox(height: 4),
-                    Row(
-                      children: <Widget>[
-                        const Icon(Icons.star, size: 14, color: Colors.amber),
-                        const SizedBox(width: 2),
-                        Text('${place.rating}', style: theme.textTheme.bodySmall),
-                      ],
-                    ),
+                    if (detail.isNotEmpty) ...<Widget>[
+                      const SizedBox(height: 4),
+                      Text(
+                        detail,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: theme.textTheme.bodySmall,
+                      ),
+                    ],
                   ],
                 ),
               ),

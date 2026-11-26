@@ -8,7 +8,6 @@ import '../widgets/app_drawer.dart';
 import 'place_detail_screen.dart';
 import 'settings_screen.dart';
 
-/// Profile: name (editable), trip stats and a grid of saved places.
 class ProfileScreen extends StatelessWidget {
   const ProfileScreen({super.key});
 
@@ -35,9 +34,7 @@ class ProfileScreen extends StatelessWidget {
       body: ListenableBuilder(
         listenable: app.trips,
         builder: (BuildContext context, Widget? _) {
-          final List<Place> saved = samplePlaces
-              .where((Place p) => app.trips.isSaved(p.id))
-              .toList();
+          final List<Place> saved = app.trips.savedPlaces;
 
           return ListView(
             padding: const EdgeInsets.all(16),
@@ -156,7 +153,6 @@ class ProfileScreen extends StatelessWidget {
   }
 }
 
-/// Asks for a new display name and saves it. Used by Profile and Settings.
 Future<void> showEditNameDialog(BuildContext context) async {
   final AppState app = AppScope.read(context);
   final String? name = await showDialog<String>(
@@ -168,8 +164,6 @@ Future<void> showEditNameDialog(BuildContext context) async {
   ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Name changed to $name')));
 }
 
-/// Dialog with a small validated form. Stateful so the text controller is
-/// disposed only after the dialog has fully closed.
 class _EditNameDialog extends StatefulWidget {
   const _EditNameDialog({required this.initial});
 

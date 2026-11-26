@@ -8,14 +8,11 @@ import '../widgets/stop_editor_dialog.dart';
 import 'trip_detail_screen.dart';
 import 'trip_form_screen.dart';
 
-/// Details for one place, with "Save" and "Add to trip".
 class PlaceDetailScreen extends StatelessWidget {
   const PlaceDetailScreen({super.key, required this.place});
 
   final Place place;
 
-  /// Add to trip: pick a trip (bottom sheet), then a day and time (dialog
-  /// with date and time pickers), then confirm with a snackbar.
   Future<void> _addToTrip(BuildContext context) async {
     final AppState app = AppScope.read(context);
     final List<Trip> trips = app.trips.upcomingTrips;
@@ -108,7 +105,7 @@ class PlaceDetailScreen extends StatelessWidget {
                     tooltip: saved ? 'Remove from saved' : 'Save',
                     icon: Icon(saved ? Icons.bookmark : Icons.bookmark_border),
                     onPressed: () {
-                      final bool nowSaved = app.trips.toggleSaved(place.id);
+                      final bool nowSaved = app.trips.toggleSaved(place);
                       ScaffoldMessenger.of(context)
                         ..hideCurrentSnackBar()
                         ..showSnackBar(
@@ -144,29 +141,44 @@ class PlaceDetailScreen extends StatelessWidget {
                   spacing: 8,
                   runSpacing: 8,
                   children: <Widget>[
-                    Chip(
-                      avatar: Icon(place.category.icon, size: 16),
-                      label: Text(place.category.label),
-                    ),
-                    Chip(
-                      avatar: const Icon(Icons.star, size: 16, color: Colors.amber),
-                      label: Text('${place.rating}'),
-                    ),
+                    Chip(avatar: Icon(place.category.icon, size: 16), label: Text(place.kind)),
                     Chip(
                       avatar: const Icon(Icons.near_me, size: 16),
                       label: Text('$distance away'),
                     ),
                   ],
                 ),
-                const SizedBox(height: 16),
-                Text(place.description, style: theme.textTheme.bodyLarge),
-                const SizedBox(height: 16),
+                if (place.description.isNotEmpty) ...<Widget>[
+                  const SizedBox(height: 16),
+                  Text(place.description, style: theme.textTheme.bodyLarge),
+                ],
+                const SizedBox(height: 8),
                 ListTile(
                   contentPadding: EdgeInsets.zero,
                   leading: const Icon(Icons.location_on_outlined),
-                  title: Text(place.address),
+                  title: Text(place.address.isEmpty ? 'No street address listed' : place.address),
                   subtitle: Text(
                     '${place.latitude.toStringAsFixed(4)}, ${place.longitude.toStringAsFixed(4)}',
+                  ),
+                ),
+                if (place.openingHours.isNotEmpty)
+                  ListTile(
+                    contentPadding: EdgeInsets.zero,
+                    leading: const Icon(Icons.schedule),
+                    title: const Text('Opening hours'),
+                    subtitle: Text(place.openingHours),
+                  ),
+                if (place.website.isNotEmpty)
+                  ListTile(
+                    contentPadding: EdgeInsets.zero,
+                    leading: const Icon(Icons.language),
+                    title: const Text('Website'),
+                    subtitle: SelectableText(place.website),
+                  ),
+                Text(
+                  'Place details from OpenStreetMap contributors.',
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    color: theme.colorScheme.onSurfaceVariant,
                   ),
                 ),
                 const SizedBox(height: 16),
@@ -184,8 +196,7 @@ class PlaceDetailScreen extends StatelessWidget {
   }
 }
 
-/// Bottom sheet listing upcoming trips, plus "New trip". Pops the chosen
-/// trip's id, or [newTrip].
+
 class _TripPickerSheet extends StatelessWidget {
   const _TripPickerSheet({required this.trips});
 

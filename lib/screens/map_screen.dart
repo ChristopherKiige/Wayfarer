@@ -11,14 +11,10 @@ import '../utils/format.dart';
 import '../widgets/app_drawer.dart';
 import 'place_detail_screen.dart';
 
-/// OpenStreetMap view (flutter_map, no API key needed).
-///
-/// "All places" shows every Discover place. Picking a trip shows its stops
-/// numbered in itinerary order, joined by a line.
+
 class MapScreen extends StatefulWidget {
   const MapScreen({super.key, this.initialTripId});
 
-  /// When set, the map was opened from a trip and starts on that trip.
   final String? initialTripId;
 
   @override
@@ -46,21 +42,19 @@ class _MapScreenState extends State<MapScreen> {
     super.dispose();
   }
 
-  /// Points for the current selection, in order.
   List<_Pin> _pins(AppState app) {
     final Trip? trip = _tripId == null ? null : app.trips.tripById(_tripId!);
     if (trip == null) {
-      return <_Pin>[for (final Place p in samplePlaces) _Pin(place: p)];
+      return <_Pin>[for (final Place p in app.places.places) _Pin(place: p)];
     }
     final List<_Pin> pins = <_Pin>[];
     for (final TripStop stop in trip.orderedStops) {
-      final Place? p = placeById(stop.placeId);
+      final Place? p = stop.place;
       if (p != null) pins.add(_Pin(place: p, number: pins.length + 1, stop: stop));
     }
     return pins;
   }
 
-  /// Moves the camera so every pin is visible.
   void _fitTo(List<_Pin> pins) {
     if (!_mapReady) return;
     if (pins.isEmpty) {
@@ -101,11 +95,13 @@ class _MapScreenState extends State<MapScreen> {
                 const SizedBox(height: 4),
                 Text(
                   pin.stop == null
-                      ? '${p.category.label} · ${formatDistance(distanceFromHome(p), app.settings.distanceUnit)}'
+                      ? '${p.kind} · ${formatDistance(distanceFromHome(p), app.settings.distanceUnit)}'
                       : 'Stop ${pin.number} · ${formatDayDate(pin.stop!.date)} at ${pin.stop!.time.format(sheetContext)}',
                 ),
-                const SizedBox(height: 8),
-                Text(p.description),
+                if (p.description.isNotEmpty) ...<Widget>[
+                  const SizedBox(height: 8),
+                  Text(p.description),
+                ],
                 const SizedBox(height: 12),
                 FilledButton.tonalIcon(
                   onPressed: () {
@@ -210,7 +206,7 @@ class _MapScreenState extends State<MapScreen> {
       //   child: const Icon(Icons.center_focus_strong),
       // ),
       body: ListenableBuilder(
-        listenable: app.trips,
+        listenable: Listenable.merge(<Listenable>[app.trips, app.places]),
         builder: (BuildContext context, Widget? _) {
           // If the selected trip was deleted, fall back to all places.
           if (_tripId != null && app.trips.tripById(_tripId!) == null) _tripId = null;
@@ -382,7 +378,6 @@ class _MapScreenState extends State<MapScreen> {
   }
 }
 
-/// One marker: a place, plus its number and stop when showing a trip.
 class _Pin {
   const _Pin({required this.place, this.number, this.stop});
 
