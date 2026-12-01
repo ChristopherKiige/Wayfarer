@@ -11,6 +11,12 @@ import '../utils/format.dart';
 import '../widgets/app_drawer.dart';
 import 'place_detail_screen.dart';
 
+const ColorFilter _darkTileFilter = ColorFilter.matrix(<double>[
+  -0.19, -0.63, -0.06, 0, 255,
+  -0.19, -0.63, -0.06, 0, 255,
+  -0.19, -0.63, -0.06, 0, 255,
+  0, 0, 0, 1, 0,
+]);
 
 class MapScreen extends StatefulWidget {
   const MapScreen({super.key, this.initialTripId});
@@ -195,6 +201,7 @@ class _MapScreenState extends State<MapScreen> {
     final AppState app = AppScope.of(context);
     final bool openedFromTrip = widget.initialTripId != null;
     final ColorScheme scheme = Theme.of(context).colorScheme;
+    final bool isDark = Theme.of(context).brightness == Brightness.dark;
 
     return Scaffold(
       drawer: openedFromTrip ? null : const AppDrawer(),
@@ -236,6 +243,10 @@ class _MapScreenState extends State<MapScreen> {
                     TileLayer(
                       urlTemplate: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
                       userAgentPackageName: 'com.wayfarer.wayfarer',
+                      tileBuilder: isDark
+                          ? (BuildContext context, Widget tileWidget, TileImage tile) =>
+                          ColorFiltered(colorFilter: _darkTileFilter, child: tileWidget)
+                          : null,
                     ),
                     if (_currentPosition != null)
                       MarkerLayer(
