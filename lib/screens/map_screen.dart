@@ -101,7 +101,7 @@ class _MapScreenState extends State<MapScreen> {
                 const SizedBox(height: 4),
                 Text(
                   pin.stop == null
-                      ? '${p.kind} · ${formatDistance(distanceFromHome(p), app.settings.distanceUnit)}'
+                      ? '${p.kind} · ${formatDistance(app.location.distanceTo(p), app.settings.distanceUnit)}'
                       : 'Stop ${pin.number} · ${formatDayDate(pin.stop!.date)} at ${pin.stop!.time.format(sheetContext)}',
                 ),
                 if (p.description.isNotEmpty) ...<Widget>[
@@ -213,7 +213,7 @@ class _MapScreenState extends State<MapScreen> {
       //   child: const Icon(Icons.center_focus_strong),
       // ),
       body: ListenableBuilder(
-        listenable: Listenable.merge(<Listenable>[app.trips, app.places]),
+        listenable: Listenable.merge(<Listenable>[app.trips, app.places, app.location]),
         builder: (BuildContext context, Widget? _) {
           // If the selected trip was deleted, fall back to all places.
           if (_tripId != null && app.trips.tripById(_tripId!) == null) _tripId = null;

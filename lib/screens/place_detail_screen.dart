@@ -86,7 +86,7 @@ class PlaceDetailScreen extends StatelessWidget {
   Widget build(BuildContext context) {
     final AppState app = AppScope.of(context);
     final ThemeData theme = Theme.of(context);
-    final String distance = formatDistance(distanceFromHome(place), app.settings.distanceUnit);
+    final String distance = formatDistance(app.location.distanceTo(place), app.settings.distanceUnit);
 
     return Scaffold(
       body: CustomScrollView(

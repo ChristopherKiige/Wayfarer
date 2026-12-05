@@ -5,6 +5,7 @@ import '../models/place.dart';
 import '../models/trip.dart';
 import '../services/weather_service.dart';
 import '../state/app_state.dart';
+import '../state/location_controller.dart';
 import '../state/places_controller.dart';
 import '../state/settings_controller.dart';
 import '../utils/format.dart';
@@ -31,16 +32,24 @@ class _DiscoverScreenState extends State<DiscoverScreen> {
 
   Weather? _weather;
   bool _weatherFailed = false;
+  int _weatherRequest = 0;
 
   @override
   void initState() {
     super.initState();
-    _loadWeather();
-    // After the first frame, so the controller's "loading" update doesn't
+    // After the first frame, so the controllers' "loading" updates don't
     // land in the middle of a build.
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) _loadPlaces();
+      if (mounted) _start();
     });
+  }
+
+  /// Weather straight away for the last known point, then find the device
+  /// location and load places and weather for where the user really is.
+  /// Until then the saved (or built-in) places are already on screen.
+  Future<void> _start() async {
+    _loadWeather();
+    await _refreshAll();
   }
 
   @override
@@ -50,24 +59,49 @@ class _DiscoverScreenState extends State<DiscoverScreen> {
   }
 
   Future<void> _loadWeather() async {
-    final WeatherService service = AppScope.read(context).weather;
+    final AppState app = AppScope.read(context);
+    final int request = ++_weatherRequest;
     try {
-      final Weather w = await service.current(homeLatitude, homeLongitude);
-      if (!mounted) return;
+      final Weather w = await app.weather.current(app.location.latitude, app.location.longitude);
+      // A newer request (for a newer location) wins.
+      if (!mounted || request != _weatherRequest) return;
       setState(() {
         _weather = w;
         _weatherFailed = false;
       });
     } catch (_) {
-      if (!mounted) return;
+      if (!mounted || request != _weatherRequest) return;
       setState(() => _weatherFailed = true);
     }
   }
 
 
-  Future<void> _loadPlaces() => AppScope.read(context).places.refresh(homeLatitude, homeLongitude);
+  Future<void> _loadPlaces() {
+    final AppState app = AppScope.read(context);
+    return app.places.refresh(app.location.latitude, app.location.longitude);
+  }
 
-  Future<void> _refreshAll() => Future.wait(<Future<void>>[_loadWeather(), _loadPlaces()]);
+  /// Pull-to-refresh: check where the phone is, then reload both.
+  Future<void> _refreshAll({bool askForLocation = false}) async {
+    await AppScope.read(context).location.locate(ask: askForLocation);
+    if (!mounted) return;
+    await Future.wait(<Future<void>>[_loadWeather(), _loadPlaces()]);
+  }
+
+  /// The "Use my location" button: asks for permission again if needed and
+  /// explains what went wrong when the location still isn't available.
+  Future<void> _useMyLocation() async {
+    final LocationController here = AppScope.read(context).location;
+    await _refreshAll(askForLocation: true);
+    if (!mounted || here.usingDevice) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(
+          '${here.problem ?? "Couldn't find your location."} Showing places near $homeLabel.',
+        ),
+      ),
+    );
+  }
 
   List<Place> _visiblePlaces(List<Place> all) {
     final String query = _searchController.text.trim().toLowerCase();
@@ -82,9 +116,10 @@ class _DiscoverScreenState extends State<DiscoverScreen> {
       return categoryOk && queryOk;
     }).toList();
 
+    final LocationController here = AppScope.read(context).location;
     switch (_sortBy) {
       case _SortBy.distance:
-        list.sort((Place a, Place b) => distanceFromHome(a).compareTo(distanceFromHome(b)));
+        list.sort((Place a, Place b) => here.distanceTo(a).compareTo(here.distanceTo(b)));
       case _SortBy.name:
         list.sort((Place a, Place b) => a.name.compareTo(b.name));
     }
@@ -147,7 +182,7 @@ class _DiscoverScreenState extends State<DiscoverScreen> {
       body: RefreshIndicator(
         onRefresh: _refreshAll,
         child: ListenableBuilder(
-          listenable: app.places,
+          listenable: Listenable.merge(<Listenable>[app.places, app.location]),
           builder: (BuildContext context, Widget? _) {
             final PlacesController nearby = app.places;
             final List<Place> places = _visiblePlaces(nearby.places);
@@ -155,7 +190,7 @@ class _DiscoverScreenState extends State<DiscoverScreen> {
               physics: const AlwaysScrollableScrollPhysics(),
               padding: const EdgeInsets.only(bottom: 96),
               children: <Widget>[
-                _buildLocationRow(app.settings.tempUnit),
+                _buildLocationRow(app.settings.tempUnit, app.location),
                 _buildSearchBar(),
                 _buildCategoryChips(),
                 const SizedBox(height: 4),
@@ -196,7 +231,7 @@ class _DiscoverScreenState extends State<DiscoverScreen> {
       PlacesSource.builtIn => 'Showing a built-in list of places around $homeLabel.',
     };
     final String? note = nearby.isLoading
-        ? 'Updating places near $homeLabel…'
+        ? 'Updating places near ${AppScope.read(context).location.label}…'
         : nearby.error != null
         ? '${nearby.error} ${fallback ?? ''}'.trim()
         : nearby.source == PlacesSource.builtIn
@@ -237,7 +272,7 @@ class _DiscoverScreenState extends State<DiscoverScreen> {
     ];
   }
 
-  Widget _buildLocationRow(TempUnit unit) {
+  Widget _buildLocationRow(TempUnit unit, LocationController here) {
     final ColorScheme scheme = Theme.of(context).colorScheme;
     Widget weather;
     if (_weather != null) {
@@ -280,11 +315,27 @@ class _DiscoverScreenState extends State<DiscoverScreen> {
           Row(
             mainAxisSize: MainAxisSize.min,
             children: <Widget>[
-              Icon(Icons.place, size: 16, color: scheme.primary),
-              const SizedBox(width: 4),
-              const Flexible(
-                child: Text('Near $homeLabel', style: TextStyle(fontWeight: FontWeight.w600)),
+              Icon(
+                here.usingDevice ? Icons.my_location : Icons.place,
+                size: 16,
+                color: scheme.primary,
               ),
+              const SizedBox(width: 4),
+              Flexible(
+                child: Text(
+                  here.isLocating && !here.usingDevice
+                      ? 'Finding your location…'
+                      : 'Near ${here.usingDevice ? 'you' : homeLabel}',
+                  style: const TextStyle(fontWeight: FontWeight.w600),
+                ),
+              ),
+              if (!here.usingDevice && !here.isLocating)
+                IconButton(
+                  tooltip: 'Use my location',
+                  visualDensity: VisualDensity.compact,
+                  icon: const Icon(Icons.my_location, size: 18),
+                  onPressed: _useMyLocation,
+                ),
             ],
           ),
           weather,

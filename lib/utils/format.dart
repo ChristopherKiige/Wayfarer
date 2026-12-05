@@ -2,8 +2,6 @@ import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 
-import '../data/sample_data.dart';
-import '../models/place.dart';
 import '../models/trip.dart';
 import '../state/settings_controller.dart';
 
@@ -61,10 +59,6 @@ double distanceKm(double lat1, double lon1, double lat2, double lon2) {
       math.cos(rad(lat1)) * math.cos(rad(lat2)) * math.sin(dLon / 2) * math.sin(dLon / 2);
   return earthRadiusKm * 2 * math.atan2(math.sqrt(a), math.sqrt(1 - a));
 }
-
-/// Distance from home to [place], in km.
-double distanceFromHome(Place place) =>
-    distanceKm(homeLatitude, homeLongitude, place.latitude, place.longitude);
 
 /// "3.2 km" or "2.0 mi" depending on the user's setting.
 String formatDistance(double km, DistanceUnit unit) {

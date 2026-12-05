@@ -12,6 +12,7 @@ import 'package:wayfarer/models/trip.dart';
 import 'package:wayfarer/screens/settings_screen.dart';
 import 'package:wayfarer/screens/trip_detail_screen.dart';
 import 'package:wayfarer/screens/trip_form_screen.dart';
+import 'package:wayfarer/services/location_service.dart';
 import 'package:wayfarer/services/places_service.dart';
 import 'package:wayfarer/widgets/place_card.dart';
 import 'package:wayfarer/state/app_state.dart';
@@ -31,10 +32,45 @@ class _OfflinePlacesService extends PlacesService {
       throw const PlacesException('No internet connection.');
 }
 
-Future<AppState> _freshState({PlacesService? places}) async {
+/// Records where places were looked up, so tests can check the location used.
+class _RecordingPlacesService extends PlacesService {
+  final List<(double, double)> lookups = <(double, double)>[];
+
+  @override
+  Future<List<Place>> nearby(double latitude, double longitude) async {
+    lookups.add((latitude, longitude));
+    return samplePlaces;
+  }
+}
+
+/// A phone with location turned off.
+class _NoLocation extends LocationService {
+  const _NoLocation();
+
+  @override
+  Future<({double latitude, double longitude})> current({bool ask = true}) async =>
+      throw const LocationException('Location is turned off on this device.');
+}
+
+/// A phone that is at a fixed spot.
+class _FixedLocation extends LocationService {
+  const _FixedLocation(this.latitude, this.longitude);
+
+  final double latitude;
+  final double longitude;
+
+  @override
+  Future<({double latitude, double longitude})> current({bool ask = true}) async =>
+      (latitude: latitude, longitude: longitude);
+}
+
+Future<AppState> _freshState({PlacesService? places, LocationService? location}) async {
   // In-memory storage, so tests never touch real device data.
   SharedPreferences.setMockInitialValues(<String, Object>{});
-  final AppState app = await AppState.load(placesService: places ?? _FakePlacesService());
+  final AppState app = await AppState.load(
+    placesService: places ?? _FakePlacesService(),
+    location: location ?? const _NoLocation(),
+  );
   await app.places.refresh(homeLatitude, homeLongitude);
   return app;
 }
@@ -42,7 +78,7 @@ Future<AppState> _freshState({PlacesService? places}) async {
 Future<AppState> _reloadState() async {
   final SharedPreferences prefs = await SharedPreferences.getInstance();
   await prefs.reload();
-  return AppState.load(placesService: _FakePlacesService());
+  return AppState.load(placesService: _FakePlacesService(), location: const _NoLocation());
 }
 
 Future<void> _scrollTo(WidgetTester tester, Finder target, Finder screen) async {
@@ -265,6 +301,45 @@ void main() {
     expect(find.textContaining('No internet connection.'), findsOneWidget);
     expect(find.textContaining('built-in list'), findsOneWidget);
     expect(find.text('Retry'), findsOneWidget);
+    expect(find.byType(PlaceCard), findsWidgets);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('Discover loads places around the device location when it is available', (
+    WidgetTester tester,
+  ) async {
+    // Ontario Tech University, north Oshawa.
+    final _RecordingPlacesService osm = _RecordingPlacesService();
+    final AppState app = await _freshState(
+      places: osm,
+      location: const _FixedLocation(43.9445, -78.8965),
+    );
+    await tester.pumpWidget(WayfarerApp(state: app));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Near you'), findsOneWidget);
+    expect(osm.lookups.last, (43.9445, -78.8965));
+    expect(app.location.usingDevice, isTrue);
+    expect(app.location.distanceTo(samplePlaces.first), greaterThan(0));
+
+    // The spot is remembered for the next launch.
+    final AppState reloaded = await _reloadState();
+    expect(reloaded.location.usingDevice, isTrue);
+    expect(reloaded.location.latitude, 43.9445);
+  });
+
+  testWidgets('Without location, Discover falls back to Oshawa and offers the location button', (
+    WidgetTester tester,
+  ) async {
+    final AppState app = await _freshState();
+    await tester.pumpWidget(WayfarerApp(state: app));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Near Oshawa, ON'), findsOneWidget);
+    await tester.tap(find.byTooltip('Use my location'));
+    await tester.pumpAndSettle();
+
+    expect(find.textContaining('Location is turned off on this device.'), findsOneWidget);
     expect(find.byType(PlaceCard), findsWidgets);
     expect(tester.takeException(), isNull);
   });

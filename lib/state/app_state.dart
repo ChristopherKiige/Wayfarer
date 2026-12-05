@@ -2,24 +2,32 @@ import 'package:flutter/widgets.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../data/sample_data.dart';
+import '../services/location_service.dart';
 import '../services/places_service.dart';
 import '../services/weather_service.dart';
+import 'location_controller.dart';
 import 'places_controller.dart';
 import 'settings_controller.dart';
 import 'trip_store.dart';
 
 
 class AppState {
-  AppState._(SharedPreferences prefs, PlacesService placesService, this.weather)
-    : settings = SettingsController(prefs),
+  AppState._(
+    SharedPreferences prefs,
+    PlacesService placesService,
+    LocationService locationService,
+    this.weather,
+  ) : settings = SettingsController(prefs),
       trips = TripStore(prefs),
-      places = PlacesController(prefs, placesService, samplePlaces);
+      places = PlacesController(prefs, placesService, samplePlaces),
+      location = LocationController(prefs, locationService);
 
 
 
   final SettingsController settings;
   final TripStore trips;
   final PlacesController places;
+  final LocationController location;
   final WeatherService weather;
 
 
@@ -32,9 +40,18 @@ class AppState {
   static const int profileTab = 3;
 
 
-  static Future<AppState> load({PlacesService? placesService, WeatherService? weather}) async {
+  static Future<AppState> load({
+    PlacesService? placesService,
+    WeatherService? weather,
+    LocationService? location,
+  }) async {
     final SharedPreferences prefs = await SharedPreferences.getInstance();
-    return AppState._(prefs, placesService ?? PlacesService(), weather ?? WeatherService());
+    return AppState._(
+      prefs,
+      placesService ?? PlacesService(),
+      location ?? const LocationService(),
+      weather ?? WeatherService(),
+    );
   }
 }
 
