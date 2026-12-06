@@ -25,9 +25,6 @@ Wayfarer is a trip-planning application designed to help users manage their trav
 
 ## Technologies
 - Flutter
-- Firebase Authentication
-- Firebase Firestore
-- Firebase Cloud Messaging
 - Hive / SQLite
 - Google Maps API
 - Google Places API
