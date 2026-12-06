@@ -61,6 +61,12 @@ class TripStore extends ChangeNotifier {
 
   // ---- Trips ----
 
+  /// 9 AM the day before the trip starts.
+  static DateTime _reminderTime(Trip trip) {
+    final DateTime start = dateOnly(trip.startDate);
+    return DateTime(start.year, start.month, start.day - 1, 9);
+  }
+
   void addTrip(Trip trip) async {
     _trips.add(trip);
     _changed();
@@ -70,7 +76,8 @@ class TripStore extends ChangeNotifier {
       await NotificationService.instance.scheduleTripReminder(
         id: trip.id.hashCode,
         tripTitle: trip.name,
-        scheduledDate: trip.startDate.subtract(const Duration(days: 1)),
+        scheduledDate: _reminderTime(trip),
+        tripStart: trip.startDate,
       );
     }
   }
@@ -94,7 +101,8 @@ class TripStore extends ChangeNotifier {
       await NotificationService.instance.scheduleTripReminder(
         id: updatedTrip.id.hashCode,
         tripTitle: updatedTrip.name,
-        scheduledDate: updatedTrip.startDate.subtract(const Duration(days: 1)),
+        scheduledDate: _reminderTime(updatedTrip),
+        tripStart: updatedTrip.startDate,
       );
     } else {
       await NotificationService.instance.cancelReminder(updatedTrip.id.hashCode);

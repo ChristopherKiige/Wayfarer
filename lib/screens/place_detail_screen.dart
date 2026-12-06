@@ -121,13 +121,22 @@ class PlaceDetailScreen extends StatelessWidget {
               ),
             ],
             flexibleSpace: FlexibleSpaceBar(
-              title: Text(place.name, style: const TextStyle(color: Colors.white)),
+              // Smaller expanded title, at most two lines, so long names
+              // stay below the icon instead of running over it.
+              expandedTitleScale: 1.3,
+              title: Text(
+                place.name,
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(color: Colors.white),
+              ),
               background: Container(
                 color: place.category.color,
-                alignment: Alignment.center,
+                alignment: Alignment.topCenter,
+                padding: EdgeInsets.only(top: MediaQuery.paddingOf(context).top + 8),
                 child: Icon(
                   place.category.icon,
-                  size: 96,
+                  size: 72,
                   color: Colors.white.withValues(alpha: 0.85),
                 ),
               ),

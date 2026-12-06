@@ -49,6 +49,7 @@ class NotificationService {
     required int id,
     required String tripTitle,
     required DateTime scheduledDate,
+    DateTime? tripStart,
   }) async {
     const AndroidNotificationDetails androidDetails =
     AndroidNotificationDetails(
@@ -70,8 +71,25 @@ class NotificationService {
     // final testDate = DateTime.now().add(const Duration(seconds: 10));
     // final scheduledTzDateTime = tz.TZDateTime.from(testDate, tz.local);
 
+    final tz.TZDateTime now = tz.TZDateTime.now(tz.local);
+
+    // The reminder time has already passed (e.g. a trip made for tomorrow
+    // in the afternoon), but the trip hasn't started: remind right away
+    // instead of not at all.
+    if (!scheduledTzDateTime.isAfter(now)) {
+      if (tripStart != null && tripStart.isAfter(DateTime.now())) {
+        await _notificationsPlugin.show(
+          id,
+          'Upcoming Trip: $tripTitle',
+          'Pack your bags! Your trip "$tripTitle" starts soon.',
+          platformDetails,
+        );
+      }
+      return;
+    }
+
     // Only schedule if the time is in the future
-    if (scheduledTzDateTime.isAfter(tz.TZDateTime.now(tz.local))) {
+    if (scheduledTzDateTime.isAfter(now)) {
       await _notificationsPlugin.zonedSchedule(
         id,
         'Upcoming Trip: $tripTitle',
