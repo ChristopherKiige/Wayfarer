@@ -421,6 +421,36 @@ void main() {
     expect(park.latitude, 43.86);
   });
 
+  test('Places service skips a server that answers with a web page instead of JSON', () async {
+    final List<String> hosts = <String>[];
+    final MockClient mixed = MockClient((http.Request request) async {
+      hosts.add(request.url.host);
+      if (hosts.length == 1) return http.Response('<html>Please wait...</html>', 200);
+      return http.Response(
+        jsonEncode(<String, dynamic>{
+          'elements': <Map<String, dynamic>>[
+            <String, dynamic>{
+              'type': 'node',
+              'id': 6,
+              'lat': 43.9,
+              'lon': -78.86,
+              'tags': <String, String>{'name': 'Second Server Park', 'leisure': 'park'},
+            },
+          ],
+        }),
+        200,
+      );
+    });
+
+    final List<Place> places = await PlacesService(
+      client: mixed,
+      retryDelay: Duration.zero,
+    ).nearby(43.9, -78.9);
+
+    expect(hosts.length, 2);
+    expect(places.single.name, 'Second Server Park');
+  });
+
   test('Places service tries a backup server when the main one is busy', () async {
     final List<String> hosts = <String>[];
     final MockClient flaky = MockClient((http.Request request) async {

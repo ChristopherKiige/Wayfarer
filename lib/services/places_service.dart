@@ -125,7 +125,14 @@ class PlacesService {
           final http.Response res = await _client
               .post(endpoint, headers: _headers, body: <String, String>{'data': query})
               .timeout(const Duration(seconds: 12));
-          if (res.statusCode == 200) return res;
+          if (res.statusCode == 200) {
+            // Some mirrors answer 200 with a web page (a block or "please
+            // wait" page) instead of JSON: treat that like a busy server and
+            // try the next one.
+            if (res.body.trimLeft().startsWith('{')) return res;
+            failure = const PlacesException('Got an unexpected answer from the places server.');
+            continue;
+          }
           if (!_busyCodes.contains(res.statusCode)) {
             throw PlacesException('Couldn\'t load places (error ${res.statusCode}).');
           }
